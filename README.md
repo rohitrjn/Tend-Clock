@@ -67,3 +67,21 @@ The app is plain static files, so GitHub Pages can serve it as-is:
 Browser storage belongs to each address, so the Pages link starts empty (with sample data).
 In your current copy click **Download backup** (footer), then open the Pages link and click
 **Restore backup** with that file. Projects, sessions, settings, tags and weekly notes all move over.
+
+## Sync between devices (Supabase)
+
+Tend can sync your laptop, phone and any other device through a free Supabase project.
+Each person signs in with their email and sees only their own data.
+
+One-time setup in your Supabase project:
+
+1. **SQL Editor → New query**: paste `supabase/setup.sql`, press **Run**.
+2. **Authentication → URL Configuration**: set **Site URL** to your Pages link
+   (for example `https://rohitrjn.github.io/Tend-Clock/`) and add the same link under **Redirect URLs**.
+
+Then open Tend, click **Sign in to sync**, enter your email and tap the link in the email on that device.
+Do the same on your other devices. Sign-ins last a long time, so you rarely need to repeat it.
+
+The project URL and publishable key live at the top of the sync section in `app.js`.
+The publishable key is meant to be public; row-level security keeps each person's data private.
+Never put the secret / service_role key in this app.

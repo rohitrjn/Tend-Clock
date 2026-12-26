@@ -519,3 +519,17 @@ html{overflow-x:clip}
 .cmp .wb{position:relative;width:22px;height:46px;border-radius:6px;background:var(--surface2);overflow:hidden}
 .cmp .wb i{position:absolute;left:0;right:0;bottom:0;background:var(--pink-deep);border-radius:6px;transition:height .6s var(--ease)}
 .cmp .wk.sel .wb i{background:var(--red)}
+
+/* sync */
+.sync-btn{gap:8px}
+.sdot{width:8px;height:8px;border-radius:50%;background:var(--silver);flex:none}
+.sync-btn[data-state=ok] .sdot,.sdot.ok{background:#0ca08c;box-shadow:0 0 0 3px #0ca08c22}
+.sync-btn[data-state=syncing] .sdot,.sdot.syncing{background:#0ca08c;animation:pulse-t 1s ease-in-out infinite}
+.sync-btn[data-state=error] .sdot,.sdot.error{background:var(--red)}
+.sync-btn[data-state=signedout] .sdot{background:var(--pink-deep)}
+@keyframes pulse-t{50%{opacity:.3}}
+.sync-who{display:flex;align-items:center;gap:10px;margin:0;font-size:15px;overflow-wrap:anywhere}
+.sync-who b{font-weight:500}
+.sync-sent{margin:0;font-size:15px;line-height:1.5}
+#sync-body{display:grid;gap:12px}
+@media(max-width:640px){.sync-btn #sync-lbl{display:none}.sync-btn{padding:0 14px}}

@@ -39,6 +39,7 @@ function migrate(d) {
   d.settings = { ...DEF_SET, ...(d.settings || {}) };
   if (!Array.isArray(d.tags)) d.tags = [...DEF_TAGS];
   if (!d.reviews || typeof d.reviews !== 'object') d.reviews = {};
+  if (!d.deleted || typeof d.deleted !== 'object') d.deleted = {};
   return d;
 }
 const on = k => !!S.settings[k];
@@ -49,7 +50,30 @@ function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.projects) && Array.isArray(d.sessions)) return migrate(d); } catch (e) {}
   return seed();
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: browser storage is unavailable'); } }
+/* Each project and session carries u = last-changed time, and deletions are remembered,
+   so two devices can merge their copies without losing each other's work. */
+let stampPrev = null;
+const strip = x => JSON.stringify({ ...x, u: undefined });
+function stampMap() {
+  const m = {};
+  S.projects.forEach(p => { m['p' + p.id] = strip(p); });
+  S.sessions.forEach(x => { m['s' + x.id] = strip(x); });
+  m._meta = JSON.stringify([S.settings, S.tags, S.reviews]);
+  return m;
+}
+function stamp() {
+  const now = Date.now(), cur = stampMap(), prev = stampPrev || cur;
+  S.projects.forEach(p => { if (prev['p' + p.id] !== cur['p' + p.id] || !p.u) p.u = p.u && prev['p' + p.id] === cur['p' + p.id] ? p.u : now; });
+  S.sessions.forEach(x => { if (prev['s' + x.id] !== cur['s' + x.id] || !x.u) x.u = x.u && prev['s' + x.id] === cur['s' + x.id] ? x.u : now; });
+  Object.keys(prev).forEach(k => { if (k !== '_meta' && !(k in cur)) S.deleted[k.slice(1)] = now; });
+  if (prev._meta !== cur._meta || !S.u) S.u = now;
+  stampPrev = cur;
+}
+function save(opts = {}) {
+  if (!opts.remote) stamp(); else stampPrev = stampMap();
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: browser storage is unavailable'); }
+  if (!opts.remote && typeof queuePush === 'function') queuePush();
+}
 
 function seed() {
   let x = 7741;
@@ -505,7 +529,7 @@ $('#add-session').addEventListener('click', () => openSession());
 $('#clear-sample').addEventListener('click', () => { S = migrate({ projects: [], sessions: [], sample: false, settings: S.settings, tags: S.tags }); commit(); toast('Sample data cleared. Add your first project.'); });
 
 // Keep tabs in sync, and refresh day-based views after midnight
-addEventListener('storage', e => { if (e.key === KEY) { S = load(); renderAll(); } });
+addEventListener('storage', e => { if (e.key === KEY) { S = load(); stampPrev = stampMap(); renderAll(); } });
 let lastDay = dayKey(Date.now());
 setInterval(() => { if (dayKey(Date.now()) !== lastDay) { lastDay = dayKey(Date.now()); renderAll(); } else tick(); }, 1000);
 setInterval(() => { if (S.sessions.some(s => s.end == null && !s.pausedAt)) { renderHero(); renderBars(); renderDelta(); if (on('review')) renderReview(); } }, 60000);
@@ -813,6 +837,116 @@ $('#fset').addEventListener('submit', e => {
 $('#open-settings').addEventListener('click', openSettings);
 
 
+/* ================= sync between devices (Supabase) ================= */
+const SUPA_URL = 'https://idlraroapnazrghmjzpu.supabase.co';
+const SUPA_KEY = 'sb_publishable_fMswL3Dac_YGMPrZg4Vv9A_xhWwNSXs'; // publishable key: safe in the page, rows are protected by row-level security
+const sync = { sb: null, user: null, state: 'off', last: 0, timer: null, busy: false, chan: null };
+function mergeDocs(a, b) {
+  const del = { ...(a.deleted || {}) };
+  Object.entries(b.deleted || {}).forEach(([k, v]) => { del[k] = Math.max(del[k] || 0, v); });
+  const pick = (xa, xb) => {
+    const m = new Map();
+    [...(xa || []), ...(xb || [])].forEach(x => { const o = m.get(x.id); if (!o || (x.u || 0) > (o.u || 0)) m.set(x.id, x); });
+    return [...m.values()].filter(x => !(del[x.id] >= (x.u || 0)));
+  };
+  const [newer, older] = (a.u || 0) >= (b.u || 0) ? [a, b] : [b, a];
+  return migrate({ projects: pick(a.projects, b.projects), sessions: pick(a.sessions, b.sessions), settings: newer.settings, tags: newer.tags,
+    reviews: { ...(older.reviews || {}), ...(newer.reviews || {}) }, deleted: del, u: Math.max(a.u || 0, b.u || 0), sample: false });
+}
+const docKey = d => JSON.stringify([d.projects, d.sessions, d.settings, d.tags, d.reviews, d.deleted]);
+function setSync(state) {
+  sync.state = state;
+  const lbl = { off: 'Sync', signedout: 'Sign in to sync', syncing: 'Syncing…', ok: 'Synced', error: 'Sync paused', unavailable: 'Sync' }[state] || 'Sync';
+  $('#sync-btn').dataset.state = state; $('#sync-lbl').textContent = lbl;
+  renderSyncDialog();
+}
+function localForUpload() { return S.sample ? migrate({ projects: [], sessions: [], settings: S.settings, tags: S.tags, reviews: {}, deleted: {}, u: 0 }) : S; }
+function applyMerged(merged) {
+  const changed = docKey(merged) !== docKey(S);
+  if (changed) { S = merged; save({ remote: true }); renderAll(); }
+  return changed;
+}
+async function syncNow() {
+  if (!sync.sb || !sync.user || sync.busy) return;
+  sync.busy = true; setSync('syncing');
+  try {
+    const { data, error } = await sync.sb.from('tend_state').select('data').eq('user_id', sync.user.id).maybeSingle();
+    if (error) throw error;
+    const local = localForUpload();
+    const merged = data && data.data ? mergeDocs(local, data.data) : migrate({ ...local, sample: false });
+    if (S.sample && data && data.data) toast('Signed in: your synced projects replaced the sample data');
+    applyMerged(merged);
+    if (!data || docKey(merged) !== docKey(migrate(data.data))) {
+      const { error: e2 } = await sync.sb.from('tend_state').upsert({ user_id: sync.user.id, data: S, updated_at: new Date().toISOString() });
+      if (e2) throw e2;
+    }
+    sync.last = Date.now(); setSync('ok');
+  } catch (e) {
+    console.warn('Tend sync:', e); sync.err = e.message || String(e); setSync('error');
+  } finally { sync.busy = false; }
+}
+function queuePush() { if (!sync.user) return; clearTimeout(sync.timer); sync.timer = setTimeout(syncNow, 1500); }
+function subscribe() {
+  if (sync.chan) sync.sb.removeChannel(sync.chan);
+  sync.chan = sync.sb.channel('tend-' + sync.user.id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tend_state', filter: 'user_id=eq.' + sync.user.id }, p => {
+      if (!p.new || !p.new.data || sync.busy) return;
+      const merged = mergeDocs(S, p.new.data);
+      if (applyMerged(merged) && docKey(merged) !== docKey(migrate(p.new.data))) queuePush();
+      sync.last = Date.now(); setSync('ok');
+    }).subscribe();
+}
+function renderSyncDialog() {
+  const box = $('#sync-body'); if (!box) return;
+  const ago = sync.last ? new Date(sync.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  if (sync.state === 'unavailable') { box.innerHTML = '<p class="sub sm">Sync could not load here. Open Tend from its web link with an internet connection to sign in.</p>'; return; }
+  if (!sync.user) {
+    box.innerHTML = `<p class="sub sm">Sign in with your email on each device, and your projects, sessions and reports stay in step. Friends who sign in get their own separate space.</p>
+      <label>Email<input type="email" id="sync-email" autocomplete="email" inputmode="email" placeholder="you@example.com"></label>
+      <p class="err" id="sync-err" role="alert"></p>
+      <div class="dlg-act"><span class="sp"></span><button type="button" class="btn ghost" data-close>Close</button><button type="submit" class="btn ink" id="sync-send">Email me a sign-in link</button></div>`;
+  } else {
+    box.innerHTML = `<p class="sync-who"><span class="sdot ${sync.state}"></span>Signed in as <b>${esc(sync.user.email || '')}</b></p>
+      <p class="sub sm">${sync.state === 'error' ? `Last attempt failed: ${esc(sync.err || 'unknown error')}. Your changes are safe on this device and will sync when it works again.` : ago ? `Last synced at ${ago}. Changes on any signed-in device show up here within seconds.` : 'Syncing…'}</p>
+      <div class="dlg-act"><button type="button" class="btn ghost danger" id="sync-out">Sign out</button><span class="sp"></span><button type="button" class="btn ghost" data-close>Close</button><button type="button" class="btn ink" id="sync-now">Sync now</button></div>`;
+  }
+  $$('#dlg-sync [data-close]').forEach(b => b.addEventListener('click', () => $('#dlg-sync').close()));
+}
+function initSync() {
+  if (!window.supabase || !window.supabase.createClient) { setSync('unavailable'); return; }
+  try {
+    sync.sb = window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storageKey: 'tend.auth' } });
+  } catch (e) { setSync('unavailable'); return; }
+  setSync('signedout');
+  sync.sb.auth.onAuthStateChange((ev, session) => {
+    const was = sync.user && sync.user.id;
+    sync.user = session ? session.user : null;
+    if (location.hash.includes('access_token')) history.replaceState(null, '', location.pathname + location.search);
+    if (!sync.user) { if (sync.chan) { sync.sb.removeChannel(sync.chan); sync.chan = null; } setSync('signedout'); return; }
+    if (was !== sync.user.id) { if (ev === 'SIGNED_IN') toast('Signed in. Syncing your data…'); setTimeout(() => { syncNow(); subscribe(); }, 0); }
+    else setSync(sync.state === 'signedout' ? 'ok' : sync.state);
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+  addEventListener('online', syncNow);
+  setInterval(() => { if (!document.hidden) syncNow(); }, 120000);
+}
+$('#sync-btn').addEventListener('click', () => { renderSyncDialog(); $('#dlg-sync').showModal(); });
+$('#fsync').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (sync.user || !sync.sb) return;
+  const email = ($('#sync-email')?.value || '').trim(), err = $('#sync-err');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = 'Enter a valid email address.'; return; }
+  const btn = $('#sync-send'); btn.disabled = true; btn.textContent = 'Sending…';
+  const { error } = await sync.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
+  if (error) { err.textContent = error.message; btn.disabled = false; btn.textContent = 'Email me a sign-in link'; return; }
+  $('#sync-body').innerHTML = `<p class="sync-sent">Check <b>${esc(email)}</b> on this device and tap the link in the email. Tend will open here already signed in.</p><div class="dlg-act"><span class="sp"></span><button type="button" class="btn ink" data-close>OK</button></div>`;
+  $$('#dlg-sync [data-close]').forEach(b => b.addEventListener('click', () => $('#dlg-sync').close()));
+});
+$('#dlg-sync').addEventListener('click', async e => {
+  if (e.target.id === 'sync-now') syncNow();
+  if (e.target.id === 'sync-out') { await sync.sb.auth.signOut(); toast('Signed out. Your data stays on this device.'); $('#dlg-sync').close(); }
+});
+
 /* ---------- motion: sections ease in as they scroll into view ---------- */
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (!calm && 'IntersectionObserver' in window) {
@@ -820,7 +954,9 @@ if (!calm && 'IntersectionObserver' in window) {
   $$('.block, .panel, .table-card').forEach(el => { el.classList.add('reveal'); revealObs.observe(el); });
 }
 
+stampPrev = stampMap();
 renderAll();
+initSync();
 if (!calm) {
   $$('.ring .fill').forEach(c => { const to = c.getAttribute('stroke-dashoffset'); c.style.transition = 'none'; c.setAttribute('stroke-dashoffset', CIRC.toFixed(2)); requestAnimationFrame(() => requestAnimationFrame(() => { c.style.transition = ''; c.setAttribute('stroke-dashoffset', to); })); });
 }

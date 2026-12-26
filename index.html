@@ -23,6 +23,7 @@
       <a href="#trends">Trends</a>
       <a href="#sessions">Sessions</a>
     </nav>
+    <button class="btn ghost sync-btn" id="sync-btn" data-state="off"><span class="sdot" aria-hidden="true"></span><span id="sync-lbl">Sync</span></button>
     <button class="btn ghost" id="open-settings">Settings</button>
     <button class="btn ink" id="new-project">New project</button>
   </div>
@@ -193,7 +194,7 @@
 
 <footer class="foot">
   <div class="wrap foot-in">
-    <span>Your data stays in this browser.</span>
+    <span>Saved in this browser, and synced to your account when you sign in.</span>
     <span class="foot-tools">
       <button class="link" id="backup">Download backup</button>
       <label class="link" for="restore">Restore backup<input type="file" id="restore" accept="application/json,.json" hidden></label>
@@ -240,6 +241,13 @@
   </form>
 </dialog>
 
+<dialog id="dlg-sync">
+  <form id="fsync" novalidate>
+    <h2>Sync your devices</h2>
+    <div id="sync-body"></div>
+  </form>
+</dialog>
+
 <dialog id="dlg-e">
   <form id="fe" novalidate>
     <h2>How was your energy?</h2>
@@ -282,6 +290,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="vendor/supabase-2.120.0.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
