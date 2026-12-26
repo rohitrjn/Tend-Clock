@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<title>Tend time tracker</title>
+<meta name="claude:search" content="A personal project time tracker that runs in the browser. Start, pause and stop a timer per project or run Pomodoro focus blocks, tag sessions by kind of work, rate your energy, and set weekly goals shown as progress rings. A weekly review, daily and day-over-day charts, a calendar heatmap and a time-of-day heatmap show where the hours go, with CSV export. Muted mint, blush pink and silver beige design with a small red accent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="#" aria-label="Tend home"><span class="mark" aria-hidden="true"></span>Tend</a>
+    <nav class="nav">
+      <a href="#projects">Projects</a>
+      <a href="#insights">Insights</a>
+      <a href="#review" id="nav-review">Report</a>
+      <a href="#trends">Trends</a>
+      <a href="#sessions">Sessions</a>
+    </nav>
+    <button class="btn ghost" id="open-settings">Settings</button>
+    <button class="btn ink" id="new-project">New project</button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap hero-in">
+      <div class="hero-head">
+        <p class="kicker" id="hero-date">Today</p>
+        <h1 id="hero-title">0m tracked today</h1>
+        <div class="live-row" id="live-row"></div>
+      </div>
+      <dl class="figs" id="figs"></dl>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="sample" id="sample" hidden>
+      <span>You're looking at sample projects and sessions so the charts have something to show.</span>
+      <button class="btn ghost sm" id="clear-sample">Clear sample data</button>
+    </div>
+    <div class="sunday" id="sunday" hidden>
+      <span id="sunday-t"></span>
+      <button class="btn ink sm" id="sunday-go">Open weekly review</button>
+    </div>
+
+    <section id="projects" class="block">
+      <div class="block-head">
+        <h2>Projects</h2>
+        <p class="sub">Each row runs its own timer. Rings show progress toward the weekly goal.</p>
+      </div>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <section id="insights" class="block">
+      <div class="block-head">
+        <h2>Insights</h2>
+        <div class="chips" id="chips" role="group" aria-label="Filter by project"></div>
+      </div>
+      <div class="panels">
+        <article class="panel">
+          <div class="panel-head">
+            <h3 id="bars-title">Daily time</h3>
+            <div class="seg" role="group" aria-label="Range">
+              <button data-range="7">7d</button><button data-range="14">14d</button><button data-range="30">30d</button>
+            </div>
+          </div>
+          <div class="bars-wrap" id="bars"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head">
+            <h3 id="heat-title">Every day, last 26 weeks</h3>
+            <div class="legend" aria-hidden="true">Less <i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i> More</div>
+          </div>
+          <div class="heat-scroll"><div class="heat" id="heat"></div></div>
+          <p class="heat-note" id="heat-note"></p>
+        </article>
+      </div>
+    </section>
+
+    <section id="review" class="block">
+      <div class="block-head">
+        <div>
+          <h2>Weekly report</h2>
+          <p class="sub" id="rv-range"></p>
+        </div>
+        <div class="tools">
+          <div class="seg" role="group" aria-label="Choose week">
+            <button id="rv-prev" aria-label="Previous week">‹ Earlier</button><button id="rv-now">This week</button><button id="rv-next" aria-label="Next week">Later ›</button>
+          </div>
+          <button class="btn ghost sm" id="rv-copy">Copy report</button>
+          <button class="btn ghost sm" id="rv-dl">Download</button>
+        </div>
+      </div>
+      <div class="review">
+        <article class="panel rv-main">
+          <h3 id="rv-title"></h3>
+          <p class="sub sm" id="rv-sub"></p>
+          <div class="rv-stats" id="rv-stats"></div>
+          <div id="rv-rows"></div>
+          <h4 class="mini-h">Day by day, Monday to Sunday</h4>
+          <div class="rv-days" id="rv-days"></div>
+        </article>
+        <div class="rv-side">
+          <article class="panel">
+            <h3>Done and missed</h3>
+            <div class="dm" id="rv-dm"></div>
+          </article>
+          <article class="panel">
+            <h3>What to shift next week</h3>
+            <ul class="shift" id="rv-shift"></ul>
+            <label class="rv-note">Note to self for next week<textarea id="rv-note" rows="3" placeholder="One thing you'll do differently"></textarea></label>
+          </article>
+          <article class="panel" id="rv-tags-panel">
+            <h3>By kind of work</h3>
+            <div id="rv-tags"></div>
+          </article>
+        </div>
+      </div>
+      <article class="panel compare">
+        <div class="panel-head">
+          <div>
+            <h3>Compare weeks</h3>
+            <p class="sub sm">Last 8 weeks, Monday to Sunday. Cells fill toward the project colour as they near the goal. Click a week to open its report.</p>
+          </div>
+        </div>
+        <div class="scroll"><table class="cmp" id="cmp"></table></div>
+      </article>
+    </section>
+
+    <section id="trends" class="block">
+      <div class="block-head">
+        <div>
+          <h2>Trends</h2>
+          <p class="sub">How each project's time moves day to day, and the hours you work best.</p>
+        </div>
+        <div class="chips" id="chips2" role="group" aria-label="Filter trends by project"></div>
+      </div>
+      <div class="stackp">
+      <article class="panel delta-panel">
+        <div class="panel-head">
+          <div>
+            <h3 id="delta-title">Day over day</h3>
+            <p class="sub sm">Each bar is the change from the day before: mint above the line means more time, red below means less.</p>
+          </div>
+          <div class="legend"><i class="up-k"></i> More than the day before <i class="down-k"></i> Less</div>
+        </div>
+        <div id="delta"></div>
+      </article>
+      <article class="panel hours-panel" id="hours-panel">
+        <div class="panel-head">
+          <h3 id="hours-title">When you work, last 8 weeks</h3>
+          <div class="legend" aria-hidden="true">Less <i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i> More</div>
+        </div>
+        <div class="heat-scroll"><div class="hours" id="hours"></div></div>
+        <p class="heat-note" id="hours-note"></p>
+      </article>
+      </div>
+    </section>
+
+    <section id="sessions" class="block">
+      <div class="block-head">
+        <h2>Sessions</h2>
+        <div class="tools">
+          <select id="f-proj" aria-label="Project filter"></select>
+          <select id="f-range" aria-label="Date range">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="all">All time</option>
+          </select>
+          <button class="btn ghost" id="add-session">Add session</button>
+          <button class="btn ghost" id="copy-csv">Copy CSV</button>
+          <button class="btn ink" id="dl-csv">Export CSV</button>
+        </div>
+      </div>
+      <div class="table-card">
+        <table class="stack" id="list">
+          <thead><tr><th>Date</th><th>Project</th><th>Time</th><th>Duration</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="list-foot"><span id="list-sum"></span><button class="btn ghost sm" id="more" hidden>Show more</button></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span>Your data stays in this browser.</span>
+    <span class="foot-tools">
+      <button class="link" id="backup">Download backup</button>
+      <label class="link" for="restore">Restore backup<input type="file" id="restore" accept="application/json,.json" hidden></label>
+    </span>
+  </div>
+</footer>
+
+<dialog id="dlg-s">
+  <form id="fs" novalidate>
+    <h2 id="s-title">Edit session</h2>
+    <label>Project<select id="s-p"></select></label>
+    <div class="row3">
+      <label>Date<input type="date" id="s-d" required></label>
+      <label>Start<input type="time" id="s-a" required></label>
+      <label>End<input type="time" id="s-b"></label>
+    </div>
+    <label>Break, in minutes<input type="number" id="s-x" min="0" step="1" inputmode="numeric"></label>
+    <label>Note<textarea id="s-n" rows="2" placeholder="What did you work on?"></textarea></label>
+    <div id="s-tags-wrap" class="field"><span class="flabel">Kind of work</span><div class="tagpick" id="s-tags"></div></div>
+    <label id="s-e-wrap">Energy<select id="s-e"><option value="">Not rated</option><option value="1">1 · Drained</option><option value="2">2 · Low</option><option value="3">3 · Okay</option><option value="4">4 · Good</option><option value="5">5 · In flow</option></select></label>
+    <p class="err" id="s-err" role="alert"></p>
+    <div class="dlg-act">
+      <button type="button" class="btn ghost danger" id="s-del">Delete</button>
+      <span class="sp"></span>
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" class="btn ink">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-p">
+  <form id="fp" novalidate>
+    <h2 id="p-title">New project</h2>
+    <label>Name<input id="p-n" maxlength="120" required placeholder="e.g. Thesis chapter 3"></label>
+    <fieldset><legend>Colour</legend><div class="swatches" id="p-c"></div></fieldset>
+    <label>Weekly goal, in hours<input type="number" id="p-g" min="0" step="0.5" inputmode="decimal"></label>
+    <p class="err" id="p-err" role="alert"></p>
+    <div class="dlg-act">
+      <button type="button" class="btn ghost danger" id="p-del">Delete project</button>
+      <span class="sp"></span>
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button type="submit" class="btn ink">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-e">
+  <form id="fe" novalidate>
+    <h2>How was your energy?</h2>
+    <p class="sub sm" id="e-sub"></p>
+    <div class="energy" id="e-btns">
+      <button type="button" data-e="1"><b>1</b>Drained</button>
+      <button type="button" data-e="2"><b>2</b>Low</button>
+      <button type="button" data-e="3"><b>3</b>Okay</button>
+      <button type="button" data-e="4"><b>4</b>Good</button>
+      <button type="button" data-e="5"><b>5</b>In flow</button>
+    </div>
+    <div class="dlg-act"><span class="sp"></span><button type="button" class="btn ghost" data-close>Skip</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-set">
+  <form id="fset" novalidate>
+    <h2>Settings</h2>
+    <p class="sub sm">Switch off anything you don't use. Your data is kept either way, so you can switch it back on later.</p>
+    <div class="toggles" id="set-toggles"></div>
+    <div class="row3">
+      <label>Focus block, minutes<input type="number" id="set-fm" min="5" max="180" inputmode="numeric"></label>
+      <label>Break, minutes<input type="number" id="set-bm" min="1" max="60" inputmode="numeric"></label>
+      <label>Nudge after, hours<input type="number" id="set-ih" min="0.5" max="12" step="0.5" inputmode="decimal"></label>
+    </div>
+    <label>Kinds of work, separated by commas<input id="set-tags" maxlength="300"></label>
+    <div class="dlg-act"><span class="sp"></span><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn ink">Save</button></div>
+  </form>
+</dialog>
+
+<div class="nudge" id="nudge" role="alertdialog" aria-labelledby="nudge-t" hidden>
+  <p id="nudge-t"></p>
+  <div class="nudge-act">
+    <button class="btn ink sm" data-nudge="keep">Still working</button>
+    <button class="btn ghost sm" data-nudge="30">Stopped 30 min ago</button>
+    <button class="btn ghost sm" data-nudge="60">Stopped 1 hour ago</button>
+    <button class="btn ghost sm danger" data-nudge="now">Stop now</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
