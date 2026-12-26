@@ -149,7 +149,7 @@ function card(p) {
   const pct = p.goal > 0 ? Math.round(wk / (p.goal * HOUR) * 100) : null;
   const st = run ? (run.pausedAt ? 'paused' : 'live') : '';
   return `<article class="card ${st}" style="--c:${esc(p.color)}" data-pid="${esc(p.id)}">
-    ${run ? orbitSvg() : ''}
+    ${run ? orbitSvg(p.color) : ''}
     <div class="card-top"><span class="swatch"></span><h3 title="${esc(p.name)}">${esc(p.name)}</h3>
       <button class="btn ghost sm" data-act="edit-project" aria-label="Edit ${esc(p.name)}">Edit</button></div>
     <div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="${RR}"/>
@@ -179,12 +179,14 @@ function focusStrip(s) {
   const i = focusInfo(s);
   return `<div class="focus ${s.focus.phase}"><div class="fbar"><i data-fbar="${esc(s.id)}" style="width:${i.pct.toFixed(1)}%"></i></div><span data-ftxt="${esc(s.id)}">${esc(i.txt)}</span>${s.focus.done ? `<small>${s.focus.done} done</small>` : ''}</div>`;
 }
-/* Running light: a short comet that fades from a bright teal head to a soft mint tail.
+/* Running light: a short comet in the project's own colour, fading to a soft tail.
    SVG can't grade colour along a stroke, so the tail is built from small segments. */
-const ORBIT_LEN = 13.5, ORBIT_SEGS = 14, ORBIT_SECS = 3.6;
-function orbitSvg() {
+const ORBIT_LEN = 13.5, ORBIT_SEGS = 14, ORBIT_SECS = 7.2;
+function orbitSvg(color) {
   const seg = ORBIT_LEN / ORBIT_SEGS, mix = (a, b, t) => Math.round(a + (b - a) * t);
-  const head = [12, 160, 140], tail = [120, 214, 186], card = [251, 250, 247];
+  const hx = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#3fbf88';
+  const head = [1, 3, 5].map(i => parseInt(hx.slice(i, i + 2), 16)), card = [251, 250, 247];
+  const tail = head.map(v => mix(v, 255, 0.45));
   const rects = Array.from({ length: ORBIT_SEGS }, (_, i) => {
     const t = i / (ORBIT_SEGS - 1), f = t * 0.9, rgb = head.map((h, k) => mix(mix(h, tail[k], t), card[k], f));
     const c = `rgb(${rgb.join(',')})`;
