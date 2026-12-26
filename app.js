@@ -125,7 +125,7 @@ function card(p) {
   const pct = p.goal > 0 ? Math.round(wk / (p.goal * HOUR) * 100) : null;
   const st = run ? (run.pausedAt ? 'paused' : 'live') : '';
   return `<article class="card ${st}" style="--c:${esc(p.color)}" data-pid="${esc(p.id)}">
-    ${run ? `<svg class="orbit" aria-hidden="true"><rect class="o-glow" rx="22" ry="22" pathLength="100"/><rect class="o-trail" rx="22" ry="22" pathLength="100"/><rect class="o-head" rx="22" ry="22" pathLength="100"/></svg>` : ''}
+    ${run ? orbitSvg() : ''}
     <div class="card-top"><span class="swatch"></span><h3 title="${esc(p.name)}">${esc(p.name)}</h3>
       <button class="btn ghost sm" data-act="edit-project" aria-label="Edit ${esc(p.name)}">Edit</button></div>
     <div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="${RR}"/>
@@ -154,6 +154,19 @@ function focusInfo(s, now = Date.now()) {
 function focusStrip(s) {
   const i = focusInfo(s);
   return `<div class="focus ${s.focus.phase}"><div class="fbar"><i data-fbar="${esc(s.id)}" style="width:${i.pct.toFixed(1)}%"></i></div><span data-ftxt="${esc(s.id)}">${esc(i.txt)}</span>${s.focus.done ? `<small>${s.focus.done} done</small>` : ''}</div>`;
+}
+/* Running light: a short comet that fades from a bright teal head to a soft mint tail.
+   SVG can't grade colour along a stroke, so the tail is built from small segments. */
+const ORBIT_LEN = 13.5, ORBIT_SEGS = 14, ORBIT_SECS = 3.6;
+function orbitSvg() {
+  const seg = ORBIT_LEN / ORBIT_SEGS, mix = (a, b, t) => Math.round(a + (b - a) * t);
+  const head = [12, 160, 140], tail = [120, 214, 186], card = [251, 250, 247];
+  const rects = Array.from({ length: ORBIT_SEGS }, (_, i) => {
+    const t = i / (ORBIT_SEGS - 1), f = t * 0.9, rgb = head.map((h, k) => mix(mix(h, tail[k], t), card[k], f));
+    const c = `rgb(${rgb.join(',')})`;
+    return `<rect class="o-seg" rx="22" ry="22" pathLength="100" style="animation-delay:${(-(ORBIT_LEN - seg * (i + 1)) / 100 * ORBIT_SECS).toFixed(3)}s;stroke:${c};stroke-width:${(3 - t * 1.6).toFixed(2)};stroke-linecap:butt;stroke-dasharray:${(seg + 0.25).toFixed(2)} ${(100 - seg - 0.25).toFixed(2)}"/>`;
+  }).join('');
+  return `<svg class="orbit" aria-hidden="true"><rect class="o-glow" rx="22" ry="22" pathLength="100"/>${rects}<rect class="o-head" rx="22" ry="22" pathLength="100" style="animation-delay:${(-ORBIT_LEN / 100 * ORBIT_SECS).toFixed(3)}s"/></svg>`;
 }
 function renderProjects() {
   $('#grid').classList.toggle('has-live', S.sessions.some(s => s.end == null && !s.pausedAt && proj(s.pid)));
