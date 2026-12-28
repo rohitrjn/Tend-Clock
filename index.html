@@ -45,6 +45,7 @@
       <div class="hero-head">
         <p class="kicker" id="hero-date">Today</p>
         <h1 id="hero-title">0m tracked today</h1>
+        <p class="hero-week" id="hero-week"></p>
         <div class="live-row" id="live-row"></div>
       </div>
       <dl class="figs" id="figs"></dl>
@@ -181,6 +182,8 @@
         <div class="tools">
           <select id="f-proj" aria-label="Project filter"></select>
           <select id="f-range" aria-label="Date range">
+            <option value="today">Today</option>
+            <option value="yday">Yesterday</option>
             <option value="7">Last 7 days</option>
             <option value="30" selected>Last 30 days</option>
             <option value="90">Last 90 days</option>
@@ -191,9 +194,10 @@
           <button class="btn ink" id="dl-csv">Export CSV</button>
         </div>
       </div>
+      <div class="bulk" id="bulk" hidden><span id="bulk-t"></span><span class="sp"></span><button class="btn ghost sm" id="bulk-clear">Clear selection</button><button class="btn ghost sm danger" id="bulk-del">Delete selected</button></div>
       <div class="table-card">
         <table class="stack" id="list">
-          <thead><tr><th>Date</th><th>Project</th><th>Time</th><th>Duration</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
+          <thead><tr><th class="pick"><input type="checkbox" id="pick-all" aria-label="Select all shown sessions"></th><th>Date</th><th>Project</th><th>Time</th><th>Duration</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
         <div class="list-foot"><span id="list-sum"></span><button class="btn ghost sm" id="more" hidden>Show more</button></div>
@@ -222,6 +226,12 @@
       <label>End<input type="time" id="s-b"></label>
     </div>
     <label>Break, in minutes<input type="number" id="s-x" min="0" step="1" inputmode="numeric"></label>
+    <div class="field worked"><span class="flabel">Time worked</span>
+      <div class="row2"><label class="inl"><input type="number" id="s-wh" min="0" max="24" step="1" inputmode="numeric" aria-label="Hours worked"><span>h</span></label>
+      <label class="inl"><input type="number" id="s-wm" min="0" max="59" step="1" inputmode="numeric" aria-label="Minutes worked"><span>m</span></label></div>
+      <small class="hint">Forgot to stop? Type what you really worked, like 0 h 40 m, and the end time is set for you.</small>
+    </div>
+    <label class="tog sm" id="s-stop-wrap"><input type="checkbox" id="s-stop" checked><span class="sw" aria-hidden="true"></span><span><b>Stop the timer after saving</b><small>Untick to keep it running from the corrected time</small></span></label>
     <label>Note<textarea id="s-n" rows="2" placeholder="What did you work on?"></textarea></label>
     <div id="s-tags-wrap" class="field"><span class="flabel">Kind of work</span><div class="tagpick" id="s-tags"></div></div>
     <label id="s-e-wrap">Energy<select id="s-e"><option value="">Not rated</option><option value="1">1 · Drained</option><option value="2">2 · Low</option><option value="3">3 · Okay</option><option value="4">4 · Good</option><option value="5">5 · In flow</option></select></label>
@@ -283,6 +293,10 @@
       <label>Break, minutes<input type="number" id="set-bm" min="1" max="60" inputmode="numeric"></label>
       <label>Nudge after, hours<input type="number" id="set-ih" min="0.5" max="12" step="0.5" inputmode="decimal"></label>
     </div>
+    <div class="row3">
+      <label>Reminder every, minutes<input type="number" id="set-rm" min="5" max="240" step="5" inputmode="numeric"></label>
+    </div>
+    <div class="notify" id="set-notify"><span id="set-notify-t"></span><button type="button" class="btn ghost sm" id="set-notify-b">Allow pop-ups</button></div>
     <label>Kinds of work, separated by commas<input id="set-tags" maxlength="300"></label>
     <div class="dlg-act"><span class="sp"></span><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn ink">Save</button></div>
   </form>
@@ -292,6 +306,7 @@
   <p id="nudge-t"></p>
   <div class="nudge-act">
     <button class="btn ink sm" data-nudge="keep">Still working</button>
+    <button class="btn ghost sm" data-nudge="fix">Fix the time</button>
     <button class="btn ghost sm" data-nudge="30">Stopped 30 min ago</button>
     <button class="btn ghost sm" data-nudge="60">Stopped 1 hour ago</button>
     <button class="btn ghost sm danger" data-nudge="now">Stop now</button>

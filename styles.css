@@ -533,3 +533,25 @@ html{overflow-x:clip}
 .sync-sent{margin:0;font-size:15px;line-height:1.5}
 #sync-body{display:grid;gap:12px}
 @media(max-width:640px){.sync-btn #sync-lbl{display:none}.sync-btn{padding:0 14px}}
+
+/* ================= Dec 28: week total, fix time, bulk delete, reminders ================= */
+.hero-week{margin:6px 0 0;font-size:18px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hero-week b{color:var(--ink);font-weight:500;font-size:22px;letter-spacing:-.02em}
+.hero-week span{font-size:14px;margin-inline-start:4px}
+.btn.fix{color:var(--muted)}
+.worked .row2{display:flex;gap:10px}
+.worked .inl{display:flex;align-items:center;gap:6px;flex:1}
+.worked .inl input{width:100%}
+.worked .hint{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+.tog.sm{margin-top:4px}
+#s-stop-wrap[hidden]{display:none!important}
+th.pick,td.pick{width:36px;padding-inline-end:0}
+.pick input{width:18px;height:18px;accent-color:var(--pink-deep);cursor:pointer}
+tr.picked,tr.picked td{background:color-mix(in oklab,var(--pink) 18%,var(--surface))}
+.bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.bulk .sp{flex:1}
+.bulk[hidden]{display:none}
+.toast.show{pointer-events:auto}
+.toast-act{background:none;border:0;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;margin-inline-start:8px;padding:2px 4px}
+.notify{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--muted);margin:4px 0 8px}
+@media(max-width:819px){td.pick{padding-inline-start:0!important}td.pick::before{display:none}}

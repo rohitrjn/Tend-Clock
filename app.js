@@ -26,12 +26,20 @@ const fromInputs = (date, time) => { const [y, m, d] = date.split('-').map(Numbe
 
 /* A session: {id, pid, start, end|null, pause (ms), pausedAt|null, note} */
 const dur = (s, now = Date.now()) => Math.max(0, (s.end ?? s.pausedAt ?? now) - s.start - (s.pause || 0));
-const sumIn = (a, b, pid, now = Date.now()) => S.sessions.reduce((t, s) => t + ((!pid || s.pid === pid) && s.start >= a && s.start < b ? dur(s, now) : 0), 0);
+/* Time inside [a, b). A session that crosses midnight (or into a new week) is split between the two,
+   with its break spread evenly over its length. */
+const overlap = (s, a, b, now = Date.now()) => {
+  const e = s.end ?? s.pausedAt ?? now, lo = Math.max(a, s.start), hi = Math.min(b, e);
+  if (hi <= lo) return 0;
+  const wall = e - s.start;
+  return wall > 0 ? dur(s, now) * (hi - lo) / wall : 0;
+};
+const sumIn = (a, b, pid, now = Date.now()) => S.sessions.reduce((t, s) => t + ((!pid || s.pid === pid) ? overlap(s, a, b, now) : 0), 0);
 const proj = id => S.projects.find(p => p.id === id);
 const running = pid => S.sessions.find(s => s.pid === pid && s.end == null);
 
 /* ---------- feature settings (each extra can be switched off in Settings) ---------- */
-const DEF_SET = { review: true, focus: true, idle: true, tags: true, hours: true, energy: true, focusMin: 25, breakMin: 5, idleH: 2 };
+const DEF_SET = { review: true, focus: true, idle: true, tags: true, hours: true, energy: true, remind: true, focusMin: 25, breakMin: 5, idleH: 2, remindMin: 30 };
 const DEF_TAGS = ['Deep work', 'Meetings', 'Admin', 'Creative', 'Learning'];
 const ENERGY = ['', 'Drained', 'Low', 'Okay', 'Good', 'In flow'];
 function migrate(d) {
@@ -126,6 +134,7 @@ function renderHero() {
 
   $('#hero-date').textContent = new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
   $('#hero-title').textContent = `${hm(today)} tracked today`;
+  $('#hero-week').innerHTML = `<b>${esc(hm(week))}</b> this week <span>since Monday</span>`;
   const figs = [
     ['This week', hm(week), `${diff >= 0 ? '+' : '−'}${hm(Math.abs(diff))} vs same point last week`, diff >= 0 ? 'up' : 'down'],
     ['Day streak', `${streak} ${streak === 1 ? 'day' : 'days'}`, 'Days in a row with tracked time', ''],
@@ -160,7 +169,7 @@ function card(p) {
     <div class="ctrl">${run
       ? (run.focus && run.focus.phase !== 'work'
           ? `<button class="btn soft" data-act="next-block">${run.focus.phase === 'break' ? 'Skip break' : 'Next block'}</button><button class="btn stop" data-act="stop">Stop</button>`
-          : `<button class="btn soft" data-act="${run.pausedAt ? 'resume' : 'pause'}">${run.pausedAt ? 'Resume' : 'Pause'}</button><button class="btn stop" data-act="stop">Stop</button>`)
+          : `<button class="btn soft" data-act="${run.pausedAt ? 'resume' : 'pause'}">${run.pausedAt ? 'Resume' : 'Pause'}</button><button class="btn stop" data-act="stop">Stop</button><button class="btn ghost sm fix" data-act="fix-time" title="Change how much time this timer has counted">Fix time</button>`)
       : `<button class="btn go" data-act="start">Start</button>${on('focus') ? `<button class="btn soft" data-act="focus" title="Start a ${S.settings.focusMin} minute focus block">Focus ${S.settings.focusMin}m</button>` : ''}`}</div>
     ${run && run.focus ? focusStrip(run) : ''}
     ${run && on('tags') && S.tags.length ? `<div class="tagpick" role="group" aria-label="Kind of work">${S.tags.map(t => `<button class="tchip" data-tag="${esc(t)}" aria-pressed="${(run.tags || []).includes(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
@@ -204,10 +213,11 @@ function renderProjects() {
 function tick() {
   const now = Date.now();
   $$('[data-live]').forEach(el => { const s = S.sessions.find(x => x.id === el.dataset.live); if (s) el.textContent = clock(dur(s, now)); });
-  focusTick(now); idleTick(now);
+  focusTick(now); idleTick(now); remindTick(now);
   const anyLive = S.sessions.some(s => s.end == null && !s.pausedAt);
   if (!anyLive) return;
   $('#hero-title').textContent = `${hm(sumIn(sod(now), now + 1, '', now))} tracked today`;
+  const hw = $('#hero-week b'); if (hw) hw.textContent = hm(sumIn(sow(now), now + 1, '', now));
   S.projects.forEach(p => {
     const run = running(p.id); if (!run || run.pausedAt) return;
     const wk = sumIn(sow(now), now + 1, p.id, now);
@@ -321,8 +331,9 @@ function renderHeat() {
 /* ---------- sessions table ---------- */
 function filtered() {
   const pid = $('#f-proj').value, rng = $('#f-range').value;
-  const from = rng === 'all' ? -Infinity : addDays(sod(Date.now()), -(+rng - 1));
-  return S.sessions.filter(s => (!pid || s.pid === pid) && s.start >= from && proj(s.pid)).sort((a, b) => b.start - a.start);
+  const t0 = sod(Date.now());
+  const [from, to] = rng === 'all' ? [-Infinity, Infinity] : rng === 'today' ? [t0, Infinity] : rng === 'yday' ? [addDays(t0, -1), t0] : [addDays(t0, -(+rng - 1)), Infinity];
+  return S.sessions.filter(s => (!pid || s.pid === pid) && s.start >= from && s.start < to && proj(s.pid)).sort((a, b) => b.start - a.start);
 }
 function renderFilters() {
   const cur = $('#f-proj').value;
@@ -333,19 +344,53 @@ function renderRows() {
   const list = filtered(), shown = list.slice(0, ui.limit);
   $('#rows').innerHTML = shown.length ? shown.map(s => {
     const p = proj(s.pid), live = s.end == null;
-    return `<tr data-sid="${esc(s.id)}"><td class="num">${esc(dateLbl(s.start))}</td>
+    return `<tr data-sid="${esc(s.id)}" class="${picked.has(s.id) ? 'picked' : ''}"><td class="pick"><input type="checkbox" data-pick="${esc(s.id)}" ${picked.has(s.id) ? 'checked' : ''} aria-label="Select session on ${esc(dateLbl(s.start))}"></td><td class="num">${esc(dateLbl(s.start))}</td>
       <td><span class="tag" style="--c:${esc(p.color)}"><i></i>${esc(p.name)}</span></td>
       <td class="num">${tod(s.start)} – ${live ? `<span class="run-tag">${s.pausedAt ? 'paused' : 'running'}</span>` : tod(s.end)}</td>
       <td class="num" ${live ? `data-live="${esc(s.id)}"` : ''}>${live ? clock(dur(s)) : hm(dur(s))}${s.pause ? `<span class="sr">, break ${hm(s.pause)}</span>` : ''}</td>
       <td class="note-c">${esc(s.note)}${(on('tags') && s.tags?.length) || (on('energy') && s.energy) ? `<span class="minis">${on('tags') ? (s.tags || []).map(t => `<span class="mini">${esc(t)}</span>`).join('') : ''}${on('energy') && s.energy ? `<span class="mini en e${+s.energy}" title="Energy ${+s.energy} of 5">Energy ${+s.energy}</span>` : ''}${s.blocks ? `<span class="mini">${+s.blocks} focus ${s.blocks === 1 ? 'block' : 'blocks'}</span>` : ''}</span>` : ''}</td>
       <td class="act"><button data-act="edit-session">Edit</button></td></tr>`;
-  }).join('') : `<tr><td colspan="6" class="empty">No sessions in this range yet. Start a timer or add one by hand.</td></tr>`;
+  }).join('') : `<tr><td colspan="7" class="empty">No sessions in this range yet. Start a timer or add one by hand.</td></tr>`;
   const heads = $$('#list thead th').map(th => th.textContent);
   $$('#rows tr').forEach(tr => [...tr.cells].forEach((td, i) => { if (td.colSpan === 1) td.dataset.l = heads[i]; }));
   const total = list.reduce((t, s) => t + dur(s), 0);
   $('#list-sum').textContent = `${list.length} ${list.length === 1 ? 'session' : 'sessions'} · ${hm(total)}`;
   $('#more').hidden = list.length <= ui.limit;
+  const ids = new Set(list.map(s => s.id));
+  [...picked].forEach(id => { if (!ids.has(id)) picked.delete(id); });
+  const all = $('#pick-all');
+  all.checked = shown.length > 0 && shown.every(s => picked.has(s.id));
+  all.indeterminate = !all.checked && shown.some(s => picked.has(s.id));
+  $('#bulk').hidden = !picked.size;
+  if (picked.size) {
+    const sel = S.sessions.filter(s => picked.has(s.id));
+    $('#bulk-t').textContent = `${sel.length} selected · ${hm(sel.reduce((t, s) => t + dur(s), 0))}`;
+    $('#bulk-del').textContent = 'Delete selected'; $('#bulk-del').dataset.armed = '';
+  }
 }
+const picked = new Set();
+let undoBuf = null;
+$('#rows').addEventListener('change', e => {
+  const c = e.target.closest('[data-pick]'); if (!c) return;
+  c.checked ? picked.add(c.dataset.pick) : picked.delete(c.dataset.pick); renderRows();
+});
+$('#pick-all').addEventListener('change', e => {
+  const shown = filtered().slice(0, ui.limit);
+  shown.forEach(s => e.target.checked ? picked.add(s.id) : picked.delete(s.id)); renderRows();
+});
+$('#bulk-clear').addEventListener('click', () => { picked.clear(); renderRows(); });
+$('#bulk-del').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Tap again to delete ${picked.size}`; return; }
+  const gone = S.sessions.filter(s => picked.has(s.id));
+  S.sessions = S.sessions.filter(s => !picked.has(s.id));
+  picked.clear(); commit();
+  undoBuf = gone;
+  toast(`Deleted ${gone.length} ${gone.length === 1 ? 'session' : 'sessions'}`, 'Undo', () => {
+    if (!undoBuf) return;
+    undoBuf.forEach(s => { S.deleted[s.id] = 0; S.sessions.push(s); }); undoBuf = null; commit(); toast('Restored');
+  });
+});
 
 function renderAll() {
   $('#sample').hidden = !S.sample;
@@ -360,6 +405,7 @@ const commit = () => { save(); renderAll(); };
 /* ---------- timer actions ---------- */
 function act(kind, pid) {
   const now = Date.now(), run = running(pid);
+  if ((kind === 'start' || kind === 'focus') && !run) askNotify();
   if (kind === 'start' && !run) S.sessions.push({ id: uid(), pid, start: now, end: null, pause: 0, pausedAt: null, note: '', tags: [] });
   if (kind === 'focus' && !run) { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (kind === 'focus' && !run) S.sessions.push({ id: uid(), pid, start: now, end: null, pause: 0, pausedAt: null, note: '', tags: [], focus: { phase: 'work', until: now + S.settings.focusMin * MIN, block: 1, done: 0 } });
@@ -397,6 +443,9 @@ function openSession(s) {
   $('#s-b').value = live ? '' : inTime(base.end);
   $('#s-b').placeholder = live ? 'Running' : '';
   $('#s-x').value = Math.round((base.pause || 0) / MIN);
+  const w = Math.round(dur(base, now) / MIN); $('#s-wh').value = Math.floor(w / 60); $('#s-wm').value = w % 60;
+  $('#fs').dataset.w = String(w);
+  $('#s-stop-wrap').hidden = !live; $('#s-stop').checked = true;
   $('#s-x').disabled = live && !!s.pausedAt;
   $('#s-n').value = base.note || '';
   $('#s-tags-wrap').hidden = !on('tags') || !S.tags.length;
@@ -419,6 +468,27 @@ $('#fs').addEventListener('submit', e => {
     if (end <= start) end = addDays(end, 1); // crossed midnight
   }
   const pause = Math.max(0, (+$('#s-x').value || 0) * MIN);
+  const wMin = Math.max(0, Math.round((+$('#s-wh').value || 0) * 60 + (+$('#s-wm').value || 0)));
+  if (editing && String(wMin) !== $('#fs').dataset.w) {
+    if (wMin <= 0) { err.textContent = 'Time worked must be at least 1 minute. To remove the session, use Delete.'; return; }
+    const keepPause = live && editing.pausedAt ? editing.pause || 0 : pause;
+    const base = { pid: $('#s-p').value, start, note: $('#s-n').value.trim() };
+    if (live && !$('#s-stop').checked) {
+      const upTo = editing.pausedAt || Date.now();
+      if (start + wMin * MIN > upTo) { err.textContent = 'That is more time than has passed since it started.'; return; }
+      Object.assign(editing, base, { pause: upTo - start - wMin * MIN });
+    } else {
+      const endAt = start + keepPause + wMin * MIN;
+      if (endAt > Date.now()) { err.textContent = 'That would end in the future. Pick an earlier start or less time.'; return; }
+      Object.assign(editing, base, { end: endAt, pause: keepPause, pausedAt: null, checkedAt: undefined });
+      if (editing.focus) { editing.blocks = editing.focus.done || 0; editing.focus = undefined; }
+    }
+    if (on('tags')) editing.tags = $$('#s-tags [aria-pressed=true]').map(b => b.dataset.tag);
+    if (on('energy')) editing.energy = +$('#s-e').value || null;
+    $('#dlg-s').close(); commit();
+    toast(`Saved ${hm(wMin * MIN)} on ${proj(editing.pid).name}${editing.end == null ? ', still running' : ''}`);
+    return;
+  }
   if (live && start > Date.now()) { err.textContent = 'A running session cannot start in the future.'; return; }
   if (!live && end - start - pause <= 0) { err.textContent = 'The break is longer than the session.'; return; }
   if (!live && end - start > 24 * HOUR) { err.textContent = 'Sessions can be at most 24 hours.'; return; }
@@ -505,7 +575,11 @@ $('#restore').addEventListener('change', async e => {
 
 /* ---------- events ---------- */
 let tt;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2600); }
+function toast(msg, label, fn) {
+  const t = $('#toast'); t.textContent = msg;
+  if (label) { const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-act'; b.textContent = label; b.addEventListener('click', () => { t.classList.remove('show'); fn(); }); t.append(' ', b); }
+  t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), label ? 8000 : 2600);
+}
 
 $('#grid').addEventListener('click', e => {
   if (e.target.closest('#add-card')) return openProject();
@@ -513,7 +587,9 @@ $('#grid').addEventListener('click', e => {
   if (tg) { const s = running(tg.closest('[data-pid]').dataset.pid); if (s) { s.tags = s.tags || []; s.tags = s.tags.includes(tg.dataset.tag) ? s.tags.filter(t => t !== tg.dataset.tag) : [...s.tags, tg.dataset.tag]; tg.setAttribute('aria-pressed', String(s.tags.includes(tg.dataset.tag))); save(); renderRows(); } return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const pid = b.closest('[data-pid]').dataset.pid;
-  if (b.dataset.act === 'edit-project') openProject(proj(pid)); else act(b.dataset.act, pid);
+  if (b.dataset.act === 'edit-project') openProject(proj(pid));
+  else if (b.dataset.act === 'fix-time') openSession(running(pid));
+  else act(b.dataset.act, pid);
 });
 $('#grid').addEventListener('input', e => {
   const id = e.target.dataset.note; if (!id) return;
@@ -599,6 +675,7 @@ $('#nudge').addEventListener('click', e => {
   const s = S.sessions.find(x => x.id === nudgeId); hideNudge();
   if (!s || s.end != null) return;
   const v = b.dataset.nudge;
+  if (v === 'fix') { openSession(s); return; }
   if (v === 'keep') { s.checkedAt = Date.now(); save(); return; }
   if (v === 'now') { act('stop', s.pid); return; }
   const back = Date.now() - (+v) * MIN;
@@ -819,10 +896,11 @@ const FEATURES = [
   ['tags', 'Kinds of work', 'Tag sessions as deep work, meetings, admin and so on'],
   ['hours', 'Time-of-day heatmap', 'Shows the hours of the week when you work most'],
   ['energy', 'Energy rating', 'Rate your energy from 1 to 5 when you stop a session'],
+  ['remind', 'Still-running reminder', 'A pop-up on your computer while a timer runs, every few minutes you choose'],
 ];
 function openSettings() {
   $('#set-toggles').innerHTML = FEATURES.map(([k, n, d]) => `<label class="tog"><input type="checkbox" id="set-${k}" ${on(k) ? 'checked' : ''}><span class="sw" aria-hidden="true"></span><span><b>${n}</b><small>${d}</small></span></label>`).join('');
-  $('#set-fm').value = S.settings.focusMin; $('#set-bm').value = S.settings.breakMin; $('#set-ih').value = S.settings.idleH;
+  $('#set-fm').value = S.settings.focusMin; $('#set-bm').value = S.settings.breakMin; $('#set-ih').value = S.settings.idleH; $('#set-rm').value = S.settings.remindMin; renderNotifyState();
   $('#set-tags').value = S.tags.join(', ');
   $('#dlg-set').showModal();
 }
@@ -833,11 +911,60 @@ $('#fset').addEventListener('submit', e => {
   S.settings.focusMin = Math.round(num('#set-fm', 5, 180, 25));
   S.settings.breakMin = Math.round(num('#set-bm', 1, 60, 5));
   S.settings.idleH = num('#set-ih', 0.5, 12, 2);
+  S.settings.remindMin = Math.round(num('#set-rm', 5, 240, 30));
   S.tags = [...new Set($('#set-tags').value.split(',').map(t => t.trim()).filter(Boolean))].slice(0, 12);
   $('#dlg-set').close(); commit(); toast('Settings saved');
 });
 $('#open-settings').addEventListener('click', openSettings);
 
+
+/* ================= still-running reminder ================= */
+/* While a timer runs, Tend shows a system pop-up every few minutes (30 by default) with the time so far,
+   keeps the time in the window title, and puts a badge on the app icon. Pop-ups only appear while Tend
+   is open somewhere (a window or tab, even minimised) and the computer is awake. */
+const remindSeen = new Map(); // session id -> number of reminders already shown (in memory, not synced)
+const canNotify = () => 'Notification' in window;
+function askNotify() {
+  if (!on('remind') || !canNotify() || Notification.permission !== 'default') return;
+  try { Notification.requestPermission().then(renderNotifyState); } catch (e) {}
+}
+function renderNotifyState() {
+  const el = $('#set-notify'); if (!el) return;
+  const st = canNotify() ? Notification.permission : 'unsupported';
+  el.dataset.state = st;
+  $('#set-notify-t').textContent = {
+    granted: 'Pop-ups are allowed on this device.',
+    denied: 'Pop-ups are blocked for Tend. Allow them in your browser\'s site settings, then reopen Tend. Until then the reminder shows inside Tend.',
+    default: 'Pop-ups are not allowed yet on this device.',
+    unsupported: 'This browser cannot show pop-ups, so the reminder shows inside Tend.',
+  }[st];
+  $('#set-notify-b').hidden = st !== 'default';
+}
+$('#set-notify-b').addEventListener('click', () => { try { Notification.requestPermission().then(renderNotifyState); } catch (e) {} });
+function remindTick(now) {
+  const live = S.sessions.filter(x => x.end == null && proj(x.pid));
+  const runningNow = live.filter(x => !x.pausedAt);
+  // window title and app-icon badge
+  const lead = runningNow[0];
+  document.title = lead ? `${clock(dur(lead, now))} · ${proj(lead.pid).name} · Tend` : 'Tend time tracker';
+  if ('setAppBadge' in navigator) { const n = runningNow.length; if (n !== remindTick.badge) { remindTick.badge = n; (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } }
+  if (!on('remind')) return;
+  const every = Math.max(5, +S.settings.remindMin || 30) * MIN;
+  runningNow.forEach(x => {
+    const count = Math.floor(dur(x, now) / every);
+    if (!remindSeen.has(x.id)) { remindSeen.set(x.id, count); return; } // no burst of old reminders when Tend opens
+    if (count <= remindSeen.get(x.id)) return;
+    remindSeen.set(x.id, count);
+    const p = proj(x.pid), msg = `${p.name} is still running: ${hm(dur(x, now))} so far.`;
+    if (canNotify() && Notification.permission === 'granted') {
+      try {
+        const n = new Notification('Tend: timer still running', { body: `${msg} Click to stop it or fix the time.`, tag: 'tend-' + x.id, renotify: true, icon: 'icons/icon-192.png' });
+        n.onclick = () => { window.focus(); n.close(); const c = $(`[data-pid="${CSS.escape(x.pid)}"]`); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+      } catch (e) { toast(msg); }
+    } else toast(msg);
+    chime();
+  });
+}
 
 /* ================= sync between devices (Supabase) ================= */
 const SUPA_URL = 'https://idlraroapnazrghmjzpu.supabase.co';
