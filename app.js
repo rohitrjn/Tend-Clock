@@ -918,6 +918,33 @@ $('#fset').addEventListener('submit', e => {
 $('#open-settings').addEventListener('click', openSettings);
 
 
+/* ================= erase old data ================= */
+const ERASE = {
+  before_today: ['Everything before today', () => sod(Date.now())],
+  before_week: ['Everything before this week (Monday)', () => sow(Date.now())],
+  all: ['All sessions, including today', () => Infinity],
+};
+function eraseList(kind) { const cut = ERASE[kind][1](); return S.sessions.filter(x => x.start < cut && (kind === 'all' || x.end != null)); }
+function renderErase() {
+  const kind = $('#er-k').value, list = eraseList(kind);
+  $('#er-sum').textContent = list.length ? `This removes ${list.length} ${list.length === 1 ? 'session' : 'sessions'} (${hm(list.reduce((t, x) => t + dur(x), 0))}). Your projects stay.` : 'Nothing to erase for this choice.';
+  const b = $('#er-go'); b.disabled = !list.length; b.textContent = 'Erase'; b.dataset.armed = '';
+}
+$('#erase-old').addEventListener('click', () => { $('#er-k').value = 'before_today'; renderErase(); $('#dlg-er').showModal(); });
+$('#er-k').addEventListener('change', renderErase);
+$('#er-go').addEventListener('click', e => {
+  const b = e.currentTarget, kind = $('#er-k').value;
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to erase'; return; }
+  const gone = eraseList(kind), ids = new Set(gone.map(x => x.id));
+  S.sessions = S.sessions.filter(x => !ids.has(x.id));
+  $('#dlg-er').close(); picked.clear(); commit();
+  undoBuf = gone;
+  toast(`Erased ${gone.length} ${gone.length === 1 ? 'session' : 'sessions'}`, 'Undo', () => {
+    if (!undoBuf) return;
+    undoBuf.forEach(x => { S.deleted[x.id] = 0; S.sessions.push(x); }); undoBuf = null; commit(); toast('Restored');
+  });
+});
+
 /* ================= still-running reminder ================= */
 /* While a timer runs, Tend shows a system pop-up every few minutes (30 by default) with the time so far,
    keeps the time in the window title, and puts a badge on the app icon. Pop-ups only appear while Tend

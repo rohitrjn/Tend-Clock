@@ -190,6 +190,7 @@
             <option value="all">All time</option>
           </select>
           <button class="btn ghost" id="add-session">Add session</button>
+          <button class="btn ghost danger" id="erase-old">Erase old data</button>
           <button class="btn ghost" id="copy-csv">Copy CSV</button>
           <button class="btn ink" id="dl-csv">Export CSV</button>
         </div>
@@ -280,6 +281,20 @@
       <button type="button" data-e="5"><b>5</b>In flow</button>
     </div>
     <div class="dlg-act"><span class="sp"></span><button type="button" class="btn ghost" data-close>Skip</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-er">
+  <form method="dialog" novalidate>
+    <h2>Erase old data</h2>
+    <p class="sub sm">Clear out past sessions in one go. A timer that is running now is never touched.</p>
+    <label>What to erase<select id="er-k">
+      <option value="before_today">Everything before today</option>
+      <option value="before_week">Everything before this week (Monday)</option>
+      <option value="all">All sessions, including today</option>
+    </select></label>
+    <p class="sub sm" id="er-sum" role="status"></p>
+    <div class="dlg-act"><span class="sp"></span><button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn stop" id="er-go">Erase</button></div>
   </form>
 </dialog>
 
